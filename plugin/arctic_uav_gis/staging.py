@@ -18,15 +18,18 @@ class StagingStore:
             source_name TEXT NOT NULL,
             source_uri TEXT,
             source_license TEXT,
-            source_type TEXT NOT NULL,
+            source_type TEXT NOT NULL
+                CHECK (source_type IN ('vector','raster_polygonize')),
             source_crs TEXT,
             target_crs TEXT,
-            feature_count BIGINT NOT NULL DEFAULT 0,
+            feature_count BIGINT NOT NULL DEFAULT 0 CHECK (feature_count >= 0),
             status TEXT NOT NULL DEFAULT 'processing'
                 CHECK (status IN ('processing','completed','failed')),
             error_message TEXT,
             imported_at TIMESTAMPTZ NOT NULL DEFAULT now()
         );
+        CREATE INDEX IF NOT EXISTS idx_import_batches_imported_at
+            ON staging.import_batches(imported_at DESC);
         """
         with self.db.connect() as conn:
             with conn.cursor() as cur:
@@ -58,8 +61,7 @@ class StagingStore:
                 return cur.fetchone()[0]
 
     def finish_batch(self, batch_id, table_name, feature_count):
-        # Поле batch_id добавляется только в staging-таблицу, созданную
-        # импортёром. Исходные атрибуты и геометрия сохраняются.
+        # Дополнительный столбец создаётся только в staging-таблице.
         with self.db.connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -92,11 +94,12 @@ class StagingStore:
                 suffix = 1
                 while True:
                     cur.execute("""
-                        SELECT EXISTS (
-                            SELECT 1 FROM information_schema.tables
-                            WHERE table_schema='staging' AND table_name=%s
-                        )
-                    """, (candidate,))
+                        SELECT
+                          EXISTS (SELECT 1 FROM information_schema.tables
+                                  WHERE table_schema='staging' AND table_name=%s)
+                          OR EXISTS (SELECT 1 FROM staging.import_batches
+                                     WHERE table_name=%s)
+                    """, (candidate, candidate))
                     if not cur.fetchone()[0]:
                         return candidate
                     suffix += 1
@@ -104,8 +107,10 @@ class StagingStore:
 
     def connection_string(self):
         p = self.db.params
+
         def quote(value):
             return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
         return " ".join("{}={}".format(k, quote(v)) for k, v in (
             ("dbname", p["dbname"]), ("host", p["host"]),
             ("port", p["port"]), ("user", p["user"]),
