@@ -1,8 +1,11 @@
 QUERIES = {
     "Пересечения маршрутов с зонами": """
         SELECT f.flight_code, z.name AS zone_name, z.zone_type,
-               ST_AsText(ST_Intersection(ST_Transform(r.route_geom,3413),
-                                         ST_Transform(z.zone_geom,3413))) AS geometry_wkt
+               ST_AsText(ST_Transform(
+                   ST_Intersection(ST_Transform(r.route_geom,3413),
+                                   ST_Transform(z.zone_geom,3413)),
+                   4326
+               )) AS geometry_wkt
         FROM arctic.flight_routes r
         JOIN arctic.flights f ON f.flight_id=r.flight_id
         JOIN arctic.restriction_zones z
