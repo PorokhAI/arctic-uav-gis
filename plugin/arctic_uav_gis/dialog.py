@@ -3,10 +3,14 @@ import os
 
 from qgis.PyQt import uic
 from qgis.PyQt.QtCore import QMetaType
-from qgis.PyQt.QtWidgets import QDialog, QTableWidgetItem, QMessageBox, QPushButton
+from qgis.PyQt.QtWidgets import (
+    QDialog, QTableWidgetItem, QMessageBox, QPushButton, QLabel,
+    QAbstractItemView
+)
 from qgis.core import (
     QgsVectorLayer, QgsRasterLayer, QgsProject, QgsFeature, QgsGeometry,
-    QgsField, QgsWkbTypes
+    QgsField, QgsWkbTypes, QgsCoordinateTransform,
+    QgsCoordinateReferenceSystem
 )
 
 from .database import DatabaseClient
@@ -33,6 +37,24 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self.importButton.setEnabled(False)
         self.importButton.clicked.connect(self.open_import_dialog)
         self.layout().insertWidget(2, self.importButton)
+
+        # Делаем таблицу результатов заметной и удобной для просмотра.
+        self.resultsLabel = QLabel("Результаты запроса", self)
+        self.layout().insertWidget(
+            self.layout().indexOf(self.resultsTable),
+            self.resultsLabel
+        )
+        self.resultsTable.setMinimumHeight(220)
+        self.resultsTable.setAlternatingRowColors(True)
+        self.resultsTable.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.resultsTable.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.setMinimumSize(780, 620)
+        self.resize(900, 700)
+
         self.statusLabel.setText("Не подключено")
         self._ensure_openstreetmap_layer()
 
@@ -261,7 +283,24 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         if created_layers:
             canvas = self.iface.mapCanvas()
             if combined_extent is not None:
-                canvas.setExtent(combined_extent)
+                # Геометрии результирующих слоёв создаются в EPSG:4326,
+                # а холст отображает карту в CRS проекта. Преобразуем
+                # extent в CRS холста перед масштабированием.
+                project = QgsProject.instance()
+                source_crs = QgsCoordinateReferenceSystem("EPSG:4326")
+                destination_crs = canvas.mapSettings().destinationCrs()
+
+                canvas_extent = combined_extent
+                if destination_crs.isValid() and source_crs != destination_crs:
+                    transform = QgsCoordinateTransform(
+                        source_crs, destination_crs, project
+                    )
+                    canvas_extent = transform.transformBoundingBox(
+                        combined_extent
+                    )
+
+                canvas_extent.scale(1.15)
+                canvas.setExtent(canvas_extent)
             canvas.refresh()
 
             message = (
