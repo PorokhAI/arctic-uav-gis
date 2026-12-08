@@ -1,6 +1,6 @@
 """Диалог импорта векторных данных и полигонализации растров для QGIS 4."""
 from qgis.PyQt.QtWidgets import (
-    QDialog, QVBoxLayout, QFormLayout, QLineEdit, QPushButton,
+    QDialog, QVBoxLayout, QFormLayout, QComboBox, QLineEdit, QPushButton,
     QLabel, QSpinBox, QCheckBox, QMessageBox, QDialogButtonBox
 )
 from qgis.core import QgsProject, QgsVectorLayer, QgsRasterLayer
@@ -20,37 +20,35 @@ class ImportDialog(QDialog):
         root = QVBoxLayout(self)
         form = QFormLayout()
 
-        self.layer_combo = __import__(
-            "qgis.PyQt.QtWidgets", fromlist=["QComboBox"]
-        ).QComboBox()
+        self.layer_combo = QComboBox(self)
         self.refresh_layers()
         form.addRow("Слой проекта QGIS:", self.layer_combo)
 
-        self.table_edit = QLineEdit()
+        self.table_edit = QLineEdit(self)
         self.table_edit.setPlaceholderText("Например: osm_roads")
         form.addRow("Имя таблицы staging:", self.table_edit)
 
-        self.crs_edit = QLineEdit("EPSG:4326")
+        self.crs_edit = QLineEdit("EPSG:4326", self)
         form.addRow("Целевая система координат:", self.crs_edit)
 
-        self.source_edit = QLineEdit()
+        self.source_edit = QLineEdit(self)
         self.source_edit.setPlaceholderText("URL набора данных или описание источника")
         form.addRow("Источник / URL:", self.source_edit)
 
-        self.license_edit = QLineEdit()
+        self.license_edit = QLineEdit(self)
         self.license_edit.setPlaceholderText("Например: ODbL 1.0")
         form.addRow("Лицензия:", self.license_edit)
 
-        self.band_spin = QSpinBox()
+        self.band_spin = QSpinBox(self)
         self.band_spin.setRange(1, 999)
         self.band_spin.setValue(1)
         form.addRow("Канал растра:", self.band_spin)
 
-        self.field_edit = QLineEdit("DN")
+        self.field_edit = QLineEdit("DN", self)
         form.addRow("Поле класса:", self.field_edit)
 
         self.eight_check = QCheckBox(
-            "Считать диагонально соприкасающиеся пиксели связанными"
+            "Считать диагонально соприкасающиеся пиксели связанными", self
         )
         form.addRow("", self.eight_check)
         root.addLayout(form)
@@ -58,26 +56,26 @@ class ImportDialog(QDialog):
         self.help_label = QLabel(
             "Векторный слой будет экспортирован в staging. Для растров будет "
             "выполнена GDAL Polygonize. Для классификации спутниковых снимков "
-            "сначала подготовьте тематический растр."
+            "сначала подготовьте тематический растр.", self
         )
         self.help_label.setWordWrap(True)
         root.addWidget(self.help_label)
 
-        refresh = QPushButton("Обновить список слоёв")
+        refresh = QPushButton("Обновить список слоёв", self)
         refresh.clicked.connect(self.refresh_layers)
         root.addWidget(refresh)
 
-        import_vector = QPushButton("Импортировать выбранный векторный слой")
+        import_vector = QPushButton("Импортировать выбранный векторный слой", self)
         import_vector.clicked.connect(self.import_vector)
         root.addWidget(import_vector)
 
         polygonize = QPushButton(
-            "Векторизовать выбранный растр и сохранить в PostGIS"
+            "Векторизовать выбранный растр и сохранить в PostGIS", self
         )
         polygonize.clicked.connect(self.polygonize)
         root.addWidget(polygonize)
 
-        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
         close.rejected.connect(self.reject)
         root.addWidget(close)
 
@@ -128,12 +126,13 @@ class ImportDialog(QDialog):
             if not isinstance(layer, QgsRasterLayer):
                 raise ValueError("Выбранный слой не является растровым.")
             table, source, license_text, crs = self.common_values()
-            if not self.field_edit.text().strip().replace("_", "").isalnum():
-                raise ValueError("Имя поля класса должно содержать только буквы, цифры и подчёркивания.")
-            self.band_spin.setMaximum(max(1, layer.bandCount()))
+            field_name = self.field_edit.text().strip() or "DN"
+            if not field_name.replace("_", "").isalnum() or field_name[0].isdigit():
+                raise ValueError("Имя поля класса должно начинаться с буквы или подчёркивания и содержать только буквы, цифры и подчёркивания.")
+            if self.band_spin.value() > layer.bandCount():
+                raise ValueError("Выбранный номер канала превышает число каналов растра.")
             imported, batch_id, table, count = RasterVectorizer(self.db).polygonize(
-                layer, table, self.band_spin.value(),
-                self.field_edit.text().strip() or "DN",
+                layer, table, self.band_spin.value(), field_name,
                 self.eight_check.isChecked(), source, license_text, crs
             )
             QgsProject.instance().addMapLayer(imported)
