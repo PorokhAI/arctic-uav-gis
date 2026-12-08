@@ -52,10 +52,13 @@ class GeodataImporter:
                 layer, self.store.connection_string(),
                 QgsProject.instance().transformContext(), options
             )
-            error_code, error_message = result[0], result[1]
+            # В QGIS 4.2 writeAsVectorFormatV3 возвращает:
+            # (errorCode, newFilename, newLayer, errorMessage).
+            error_code = result[0]
+            error_message = result[3] if len(result) > 3 else ""
             if error_code != QgsVectorFileWriter.WriterError.NoError:
                 raise RuntimeError(
-                    error_message or "Ошибка записи слоя в PostGIS."
+                    error_message or "Ошибка записи слоя в PostGIS (код {}).".format(error_code)
                 )
 
             loaded = self.store.load_layer(table, layer.name() + " [staging]")
