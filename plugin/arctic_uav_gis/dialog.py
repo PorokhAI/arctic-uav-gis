@@ -17,6 +17,7 @@ from qgis.core import (
 from .database import DatabaseClient
 from .analysis import QUERIES
 from .import_dialog import ImportDialog
+from .flight_import_dialog import FlightImportDialog
 
 
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), "dialog.ui"))
@@ -29,6 +30,7 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self.iface = iface
         self.db = None
         self.import_dialog = None
+        self.flight_import_dialog = None
         self.last_columns, self.last_rows = [], []
         self.queryCombo.addItems(list(QUERIES.keys()))
         self.connectButton.clicked.connect(self.check_connection)
@@ -38,6 +40,11 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self.importButton.setEnabled(False)
         self.importButton.clicked.connect(self.open_import_dialog)
         self.layout().insertWidget(2, self.importButton)
+
+        self.flightImportButton = QPushButton("Импорт телеметрии БПЛА", self)
+        self.flightImportButton.setEnabled(False)
+        self.flightImportButton.clicked.connect(self.open_flight_import_dialog)
+        self.layout().insertWidget(3, self.flightImportButton)
 
         # Делаем таблицу результатов заметной и удобной для просмотра.
         self.resultsLabel = QLabel("Результаты запроса", self)
@@ -126,9 +133,11 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
             version = self.db.test_connection()
             self.statusLabel.setText("Подключено: " + version.split(",")[0])
             self.importButton.setEnabled(True)
+            self.flightImportButton.setEnabled(True)
         except Exception as exc:
             self.db = None
             self.importButton.setEnabled(False)
+            self.flightImportButton.setEnabled(False)
             QMessageBox.critical(self, "Ошибка подключения", str(exc))
 
     def open_import_dialog(self):
@@ -140,6 +149,16 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
             return
         self.import_dialog = ImportDialog(self.db, self.iface, self)
         self.import_dialog.exec()
+
+    def open_flight_import_dialog(self):
+        if not self.db:
+            QMessageBox.warning(
+                self, "Нет подключения",
+                "Сначала проверьте подключение к PostGIS."
+            )
+            return
+        self.flight_import_dialog = FlightImportDialog(self.db, self)
+        self.flight_import_dialog.exec()
 
     def run_query(self):
         if not self.db:
