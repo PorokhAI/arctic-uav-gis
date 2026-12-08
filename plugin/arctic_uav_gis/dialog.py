@@ -1,10 +1,11 @@
 import os
 from qgis.PyQt import uic
-from qgis.PyQt.QtWidgets import QDialog, QTableWidgetItem, QMessageBox
+from qgis.PyQt.QtWidgets import QDialog, QTableWidgetItem, QMessageBox, QPushButton
 from qgis.core import QgsVectorLayer, QgsProject, QgsFeature, QgsGeometry, QgsField
 from qgis.PyQt.QtCore import QVariant
 from .database import DatabaseClient
 from .analysis import QUERIES
+from .import_dialog import ImportDialog
 
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), "dialog.ui"))
 
@@ -15,10 +16,16 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self.setupUi(self)
         self.iface = iface
         self.db = None
+        self.import_dialog = None
         self.last_columns, self.last_rows = [], []
         self.queryCombo.addItems(QUERIES.keys())
         self.connectButton.clicked.connect(self.check_connection)
         self.runButton.clicked.connect(self.run_query)
+        self.importButton = QPushButton("Импорт геоданных / векторизация")
+        self.importButton.setEnabled(False)
+        self.importButton.clicked.connect(self.open_import_dialog)
+        self.layout().insertWidget(2, self.importButton)
+        self.statusLabel.setText("Не подключено")
 
     def check_connection(self):
         try:
@@ -26,9 +33,18 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
                 self.databaseEdit.text().strip(), self.userEdit.text().strip(), self.passwordEdit.text())
             version = self.db.test_connection()
             self.statusLabel.setText("Подключено: " + version.split(",")[0])
+            self.importButton.setEnabled(True)
         except Exception as exc:
             self.db = None
+            self.importButton.setEnabled(False)
             QMessageBox.critical(self, "Ошибка подключения", str(exc))
+
+    def open_import_dialog(self):
+        if not self.db:
+            QMessageBox.warning(self, "Нет подключения", "Сначала проверьте подключение к PostGIS.")
+            return
+        self.import_dialog = ImportDialog(self.db, self.iface, self)
+        self.import_dialog.exec()
 
     def run_query(self):
         if not self.db:
