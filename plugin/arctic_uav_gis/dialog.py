@@ -63,7 +63,8 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         # с результатами анализа отображались поверх неё.
         project.addMapLayer(osm_layer, False)
         layer_tree = project.layerTreeRoot()
-        layer_tree.insertLayer(layer_tree.childCount(), osm_layer)
+        layer_node = layer_tree.addLayer(osm_layer)
+        layer_node.setItemVisibilityChecked(True)
 
         return True
 
