@@ -5,8 +5,8 @@ from qgis.PyQt import uic
 from qgis.PyQt.QtCore import QMetaType
 from qgis.PyQt.QtWidgets import QDialog, QTableWidgetItem, QMessageBox, QPushButton
 from qgis.core import (
-    QgsVectorLayer, QgsProject, QgsFeature, QgsGeometry, QgsField,
-    QgsWkbTypes
+    QgsVectorLayer, QgsRasterLayer, QgsProject, QgsFeature, QgsGeometry,
+    QgsField, QgsWkbTypes
 )
 
 from .database import DatabaseClient
@@ -34,6 +34,38 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self.importButton.clicked.connect(self.open_import_dialog)
         self.layout().insertWidget(2, self.importButton)
         self.statusLabel.setText("Не подключено")
+        self._ensure_openstreetmap_layer()
+
+    def _ensure_openstreetmap_layer(self):
+        """Добавляет OpenStreetMap в проект, если он ещё не подключён."""
+        project = QgsProject.instance()
+        tile_url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+
+        for existing_layer in project.mapLayers().values():
+            if (
+                existing_layer.providerType() == "wms"
+                and tile_url in existing_layer.source()
+            ):
+                return existing_layer.isValid()
+
+        uri = (
+            "type=xyz"
+            f"&url={tile_url}"
+            "&zmin=0"
+            "&zmax=19"
+        )
+        osm_layer = QgsRasterLayer(uri, "OpenStreetMap", "wms")
+
+        if not osm_layer.isValid():
+            return False
+
+        # Добавляем подложку в конец дерева слоёв, чтобы векторные слои
+        # с результатами анализа отображались поверх неё.
+        project.addMapLayer(osm_layer, False)
+        layer_tree = project.layerTreeRoot()
+        layer_tree.insertLayer(layer_tree.childCount(), osm_layer)
+
+        return True
 
     def check_connection(self):
         try:
