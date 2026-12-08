@@ -15,7 +15,7 @@ class ImportDialog(QDialog):
         self.db = db
         self.iface = iface
         self.setWindowTitle("Импорт геоданных в PostGIS")
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(540)
 
         root = QVBoxLayout(self)
         form = QFormLayout()
@@ -45,7 +45,20 @@ class ImportDialog(QDialog):
         form.addRow("Канал растра:", self.band_spin)
 
         self.field_edit = QLineEdit("DN", self)
-        form.addRow("Поле класса:", self.field_edit)
+        form.addRow("Поле класса растра:", self.field_edit)
+
+        self.style_combo = QComboBox(self)
+        self.style_combo.addItem("Автоматически", "auto")
+        self.style_combo.addItem("Уникальные значения", "categorized")
+        self.style_combo.addItem("Градуированная символика", "graduated")
+        self.style_combo.addItem("Без оформления", "none")
+        form.addRow("Оформление слоя:", self.style_combo)
+
+        self.style_field_edit = QLineEdit(self)
+        self.style_field_edit.setPlaceholderText(
+            "Необязательно; например DN, landcover, elevation"
+        )
+        form.addRow("Поле для символики:", self.style_field_edit)
 
         self.eight_check = QCheckBox(
             "Считать диагонально соприкасающиеся пиксели связанными", self
@@ -55,8 +68,9 @@ class ImportDialog(QDialog):
 
         self.help_label = QLabel(
             "Векторный слой будет экспортирован в staging. Для растров будет "
-            "выполнена GDAL Polygonize. Для классификации спутниковых снимков "
-            "сначала подготовьте тематический растр.", self
+            "выполнена GDAL Polygonize. После импорта плагин может автоматически "
+            "назначить уникальную или градуированную символику. Для ESA WorldCover "
+            "распознаются коды классов и применяется тематическая палитра.", self
         )
         self.help_label.setWordWrap(True)
         root.addWidget(self.help_label)
@@ -100,22 +114,40 @@ class ImportDialog(QDialog):
             self.crs_edit.text().strip() or "EPSG:4326"
         )
 
+    def style_values(self):
+        return (
+            self.style_combo.currentData(),
+            self.style_field_edit.text().strip() or None,
+        )
+
+    @staticmethod
+    def _style_note(layer):
+        return layer.customProperty(
+            "arctic_uav_gis/style_message", ""
+        )
+
     def import_vector(self):
         try:
             layer = self.selected_layer()
             if not isinstance(layer, QgsVectorLayer):
                 raise ValueError("Выбранный слой не является векторным.")
             table, source, license_text, crs = self.common_values()
+            style_mode, style_field = self.style_values()
             imported, batch_id, table, count = GeodataImporter(self.db).import_vector(
-                layer, table, source, license_text, crs
+                layer, table, source, license_text, crs,
+                style_mode=style_mode,
+                style_field=style_field,
             )
             QgsProject.instance().addMapLayer(imported)
-            QMessageBox.information(
-                self, "Импорт завершён",
+            style_note = self._style_note(imported)
+            message = (
                 "Таблица: staging.{}\nПакет: {}\nОбъектов: {}".format(
                     table, batch_id, count
                 )
             )
+            if style_note:
+                message += "\nОформление: " + style_note
+            QMessageBox.information(self, "Импорт завершён", message)
             self.refresh_layers()
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка импорта", str(exc))
@@ -131,17 +163,23 @@ class ImportDialog(QDialog):
                 raise ValueError("Имя поля класса должно начинаться с буквы или подчёркивания и содержать только буквы, цифры и подчёркивания.")
             if self.band_spin.value() > layer.bandCount():
                 raise ValueError("Выбранный номер канала превышает число каналов растра.")
+            style_mode, style_field = self.style_values()
             imported, batch_id, table, count = RasterVectorizer(self.db).polygonize(
                 layer, table, self.band_spin.value(), field_name,
-                self.eight_check.isChecked(), source, license_text, crs
+                self.eight_check.isChecked(), source, license_text, crs,
+                style_mode=style_mode,
+                style_field=style_field or field_name,
             )
             QgsProject.instance().addMapLayer(imported)
-            QMessageBox.information(
-                self, "Векторизация завершена",
+            style_note = self._style_note(imported)
+            message = (
                 "Таблица: staging.{}\nПакет: {}\nПолигонов: {}".format(
                     table, batch_id, count
                 )
             )
+            if style_note:
+                message += "\nОформление: " + style_note
+            QMessageBox.information(self, "Векторизация завершена", message)
             self.refresh_layers()
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка векторизации", str(exc))
