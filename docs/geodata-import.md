@@ -94,6 +94,41 @@ GROUP BY DN
 ORDER BY DN;
 ```
 
+## Перенос проверенных зон Dronesoner в предметную схему
+
+Импортированные слои Dronesoner сначала остаются в `staging`. После проверки их можно перенести в `arctic.restriction_zones` миграцией `database/migrations/005_import_dronesoner_restriction_zones.sql`.
+
+Миграция обрабатывает три таблицы:
+
+| Таблица staging | Категория | `zone_type` | `restriction_status` |
+|---|---|---|---|
+| `dronesoner_ambassader` | `embassy` | `restricted` | `permission_required` |
+| `dronesoner_fareomrader` | `danger_area` | `caution` | `activity_dependent` |
+| `dronesoner_fareomrader_notam` | `notam` | `caution` | `notam_activation_required` |
+
+Это классификация по названиям слоёв и описаниям исходного набора. Значения `restriction_status` являются метками проекта, а не официальным кодом статуса авиационного органа.
+
+При переносе:
+- сохраняются исходные `id`, имя, описание и остальные атрибуты в `source_attributes` JSONB, включая `import_batch_id`;
+- `source_name`, `source_layer` и `source_id` обеспечивают идентификацию источника и защиту от повторной загрузки;
+- XYZ-полигоны приводятся к 2D MultiPolygon в SRID 4326;
+- исходные таблицы `staging` не удаляются и не изменяются;
+- пустые `begin` и `end` остаются NULL; дата набора не назначается из поля `timestamp`, поскольку его семантика отдельно не подтверждена.
+
+Высотные сведения (GND, AMSL, MSL, FL и диапазоны высот) сохраняются в исходном описании. Они не преобразуются в отдельные числовые поля этой миграцией.
+
+Перед запуском убедитесь, что применена миграция `004_restriction_zone_metadata.sql` и доступны все три staging-таблицы. Выполните SQL-файл `005_import_dronesoner_restriction_zones.sql` в той же базе данных. Повторный запуск не создаёт дубликаты при наличии уникального индекса источника.
+
+Контроль результата:
+
+```sql
+SELECT source_layer, zone_category, zone_type, restriction_status, COUNT(*)
+FROM arctic.restriction_zones
+WHERE source_name = 'dronesoner.no'
+GROUP BY source_layer, zone_category, zone_type, restriction_status
+ORDER BY source_layer;
+```
+
 ## Ограничения
 
 - поддерживаются пространственные векторные слои;
