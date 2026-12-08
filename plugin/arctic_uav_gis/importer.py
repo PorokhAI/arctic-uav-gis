@@ -5,6 +5,7 @@ from qgis.core import (
 )
 
 from .staging import StagingStore
+from .styling import apply_layer_style
 
 
 class GeodataImporter:
@@ -14,7 +15,8 @@ class GeodataImporter:
         self.store.ensure_schema()
 
     def import_vector(self, layer, table_name, source_url="", license_text="",
-                      target_crs_authid="EPSG:4326", source_type="vector"):
+                      target_crs_authid="EPSG:4326", source_type="vector",
+                      style_mode="auto", style_field=None, style_profile="auto"):
         if not isinstance(layer, QgsVectorLayer) or not layer.isValid():
             raise ValueError("Выберите корректный векторный слой QGIS.")
         if not layer.isSpatial():
@@ -65,6 +67,21 @@ class GeodataImporter:
             count = loaded.featureCount()
             self.store.finish_batch(batch_id, table, count)
             loaded.setName(layer.name() + " [PostGIS staging]")
+
+            # Оформление выполняется после успешной записи и открытия таблицы.
+            # Ошибка символики не должна помечать успешно импортированные данные
+            # как неудачный пакет.
+            try:
+                style_message = apply_layer_style(
+                    loaded, style_mode, style_field, style_profile
+                )
+            except Exception as style_error:
+                style_message = "Данные импортированы, но оформление не применено: {}".format(
+                    style_error
+                )
+            loaded.setCustomProperty(
+                "arctic_uav_gis/style_message", style_message
+            )
             return loaded, batch_id, table, count
         except Exception as exc:
             self.store.fail_batch(batch_id, exc)
