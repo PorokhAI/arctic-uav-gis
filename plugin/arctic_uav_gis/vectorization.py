@@ -12,7 +12,8 @@ class RasterVectorizer:
 
     def polygonize(self, raster_layer, table_name, band=1, field_name="DN",
                    eight_connected=False, source_url="", license_text="",
-                   target_crs_authid="EPSG:4326"):
+                   target_crs_authid="EPSG:4326", style_mode="auto",
+                   style_field=None):
         if not isinstance(raster_layer, QgsRasterLayer) or not raster_layer.isValid():
             raise ValueError("Выберите корректный растровый слой QGIS.")
         if band < 1 or band > raster_layer.bandCount():
@@ -65,6 +66,9 @@ class RasterVectorizer:
             source_url or raster_layer.source(),
             license_text,
             target_crs_authid,
-            source_type="raster_polygonize"
+            source_type="raster_polygonize",
+            style_mode=style_mode,
+            style_field=style_field or field_name,
+            style_profile="auto",
         )
         return imported, batch_id, table, count
