@@ -19,6 +19,7 @@ WITH source_rows AS (
         geom,
         jsonb_build_object(
             'id', id,
+            'import_batch_id', import_batch_id,
             'Name', "Name",
             'description', description,
             'timestamp', "timestamp",
@@ -49,6 +50,7 @@ WITH source_rows AS (
         geom,
         jsonb_build_object(
             'id', id,
+            'import_batch_id', import_batch_id,
             'Name', "Name",
             'description', description,
             'timestamp', "timestamp",
@@ -79,6 +81,7 @@ WITH source_rows AS (
         geom,
         jsonb_build_object(
             'id', id,
+            'import_batch_id', import_batch_id,
             'Name', "Name",
             'description', description,
             'timestamp', "timestamp",
@@ -154,7 +157,6 @@ DO NOTHING;
 DO $$
 DECLARE
     v_total BIGINT;
-    v_imported BIGINT;
     v_embassies BIGINT;
     v_danger BIGINT;
     v_notam BIGINT;
@@ -181,8 +183,6 @@ BEGIN
       FROM arctic.restriction_zones
      WHERE source_name = 'dronesoner.no'
        AND source_layer = 'dronesoner_fareomrader_notam';
-
-    v_imported := v_embassies + v_danger + v_notam;
 
     RAISE NOTICE
         'Dronesoner migration complete. Total: %, embassies: %, danger areas: %, NOTAM areas: %.',
