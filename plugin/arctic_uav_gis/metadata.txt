@@ -1,0 +1,10 @@
+[general]
+name=Arctic UAV GIS
+qgisMinimumVersion=3.28
+description=Мониторинг и пространственный анализ полётов БПЛА в Арктике
+version=0.1.0
+author=PorokhAI
+about=Учебный QGIS-плагин для PostgreSQL/PostGIS
+category=Plugins
+experimental=True
+deprecated=False
