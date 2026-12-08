@@ -1,5 +1,8 @@
 """Векторизация растров средствами QGIS Processing / GDAL."""
-from qgis.core import QgsRasterLayer, QgsVectorLayer
+from qgis.core import (
+    QgsApplication, QgsProcessing, QgsRasterLayer, QgsVectorLayer
+)
+
 from .importer import GeodataImporter
 
 
@@ -14,12 +17,29 @@ class RasterVectorizer:
             raise ValueError("Выберите корректный растровый слой QGIS.")
         if band < 1 or band > raster_layer.bandCount():
             raise ValueError("Номер канала отсутствует в выбранном растре.")
-        try:
-            import processing
-            from qgis.core import QgsProcessing
-        except ImportError as exc:
-            raise RuntimeError("В этой установке QGIS недоступен модуль Processing.") from exc
+        if not field_name or not field_name.replace("_", "").isalnum() or field_name[0].isdigit():
+            raise ValueError("Некорректное имя поля атрибута класса.")
 
+        algorithm = QgsApplication.processingRegistry().algorithmById(
+            "gdal:polygonize"
+        )
+        if algorithm is None:
+            try:
+                import processing  # noqa: F401
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Модуль QGIS Processing недоступен. Включите плагин Processing."
+                ) from exc
+            algorithm = QgsApplication.processingRegistry().algorithmById(
+                "gdal:polygonize"
+            )
+        if algorithm is None:
+            raise RuntimeError(
+                "Алгоритм gdal:polygonize не зарегистрирован. "
+                "Проверьте установку GDAL и включение провайдера GDAL в Processing."
+            )
+
+        import processing
         result = processing.run("gdal:polygonize", {
             "INPUT": raster_layer,
             "BAND": band,
@@ -28,11 +48,23 @@ class RasterVectorizer:
             "OUTPUT": QgsProcessing.TEMPORARY_OUTPUT
         })
         output_path = result.get("OUTPUT")
-        vector_layer = QgsVectorLayer(output_path, raster_layer.name() + " polygonized", "ogr")
+        if not output_path:
+            raise RuntimeError("GDAL Polygonize не вернул путь к выходному слою.")
+
+        vector_layer = QgsVectorLayer(
+            output_path, raster_layer.name() + " polygonized", "ogr"
+        )
         if not vector_layer.isValid():
-            raise RuntimeError("GDAL завершил обработку, но результат не удалось открыть как векторный слой.")
+            raise RuntimeError(
+                "GDAL завершил обработку, но результат не удалось открыть как векторный слой."
+            )
+
         imported, batch_id, table, count = self.importer.import_vector(
-            vector_layer, table_name or raster_layer.name() + "_polygonized",
-            source_url or raster_layer.source(), license_text,
-            target_crs_authid, source_type="raster_polygonize")
+            vector_layer,
+            table_name or raster_layer.name() + "_polygonized",
+            source_url or raster_layer.source(),
+            license_text,
+            target_crs_authid,
+            source_type="raster_polygonize"
+        )
         return imported, batch_id, table, count
