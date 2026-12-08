@@ -1,5 +1,6 @@
 """Основной диалог анализа Arctic UAV GIS."""
 import os
+from urllib.parse import unquote
 
 from qgis.PyQt import uic
 from qgis.PyQt.QtCore import QMetaType
@@ -59,16 +60,37 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self._ensure_openstreetmap_layer()
 
     def _ensure_openstreetmap_layer(self):
-        """Добавляет OpenStreetMap в проект, если он ещё не подключён."""
+        """Переиспользует OSM XYZ-слой проекта и не создаёт его дубликаты."""
         project = QgsProject.instance()
         tile_url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        marker_key = "arctic_uav_gis/openstreetmap_basemap"
+
+        def is_our_osm_layer(layer):
+            if layer.providerType().lower() != "wms":
+                return False
+
+            # Метка распознаёт слои, созданные актуальными версиями плагина.
+            if layer.customProperty(marker_key, False):
+                return True
+
+            # QGIS может сохранять URL XYZ в percent-encoded виде,
+            # поэтому сравниваем декодированный источник без учёта регистра.
+            source = unquote(layer.source()).lower()
+            normalized_tile_url = unquote(tile_url).lower()
+            return (
+                "tile.openstreetmap.org" in source
+                and normalized_tile_url in source
+            )
 
         for existing_layer in project.mapLayers().values():
-            if (
-                existing_layer.providerType() == "wms"
-                and tile_url in existing_layer.source()
-            ):
-                return existing_layer.isValid()
+            if is_our_osm_layer(existing_layer):
+                if not existing_layer.isValid():
+                    continue
+
+                # Помечаем ранее добавленный слой, чтобы последующие
+                # открытия диалога распознавали его независимо от URI.
+                existing_layer.setCustomProperty(marker_key, True)
+                return True
 
         uri = (
             "type=xyz"
@@ -80,6 +102,8 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
 
         if not osm_layer.isValid():
             return False
+
+        osm_layer.setCustomProperty(marker_key, True)
 
         # Добавляем подложку в конец дерева слоёв, чтобы векторные слои
         # с результатами анализа отображались поверх неё.
