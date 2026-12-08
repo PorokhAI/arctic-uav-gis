@@ -1,0 +1,22 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: arctic-uav-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: arctic_uav_gis
+      POSTGRES_USER: arctic
+      POSTGRES_PASSWORD: arctic_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - arctic_uav_pgdata:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d/10-init:ro
+      - ./database/seeds:/docker-entrypoint-initdb.d/20-seeds:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arctic -d arctic_uav_gis"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  arctic_uav_pgdata:
