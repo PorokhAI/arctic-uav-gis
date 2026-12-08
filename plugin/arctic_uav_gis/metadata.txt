@@ -2,10 +2,10 @@
 name=Arctic UAV GIS
 qgisMinimumVersion=4.2
 qgisMaximumVersion=4.99
-description=Мониторинг и пространственный анализ полётов БПЛА в Арктике; импорт геоданных и векторизация растров
-version=0.3.0
+description=Мониторинг и пространственный анализ полётов БПЛА в Арктике; импорт геоданных, векторизация растров и тематическая символика
+version=0.4.0
 author=PorokhAI
-about=Плагин QGIS 4 для PostgreSQL/PostGIS, импорта векторных данных и GDAL Polygonize
+about=Плагин QGIS 4 для PostgreSQL/PostGIS, импорта векторных данных, GDAL Polygonize и автоматического оформления слоёв
 category=Plugins
 experimental=True
 deprecated=False
