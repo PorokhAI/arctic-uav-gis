@@ -111,7 +111,7 @@ class StagingStore:
         def quote(value):
             return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
-        return " ".join("{}={}".format(k, quote(v)) for k, v in (
+        return "PG:" + " ".join("{}={}".format(k, quote(v)) for k, v in (
             ("dbname", p["dbname"]), ("host", p["host"]),
             ("port", p["port"]), ("user", p["user"]),
             ("password", p["password"])))
