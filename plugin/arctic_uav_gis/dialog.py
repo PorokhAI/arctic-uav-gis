@@ -5,7 +5,8 @@ from qgis.PyQt import uic
 from qgis.PyQt.QtCore import QMetaType
 from qgis.PyQt.QtWidgets import QDialog, QTableWidgetItem, QMessageBox, QPushButton
 from qgis.core import (
-    QgsVectorLayer, QgsProject, QgsFeature, QgsGeometry, QgsField
+    QgsVectorLayer, QgsProject, QgsFeature, QgsGeometry, QgsField,
+    QgsWkbTypes
 )
 
 from .database import DatabaseClient
@@ -103,37 +104,141 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         if "geometry_wkt" not in self.last_columns:
             return
 
-        layer = QgsVectorLayer("Geometry?crs=EPSG:4326", title, "memory")
-        if not layer.isValid():
-            self.statusLabel.setText("Результат запроса получен, но слой геометрии создать не удалось.")
-            return
-
-        provider = layer.dataProvider()
-        provider.addAttributes([
-            QgsField(column, QMetaType.Type.QString)
-            for column in visible_columns
-        ])
-        layer.updateFields()
         geometry_index = self.last_columns.index("geometry_wkt")
+        parsed_features = []
+        skipped_count = 0
+
+        def collect_geometry_parts(geometry):
+            """Разделяет GeometryCollection на поддерживаемые типы геометрии."""
+            if geometry.isNull() or geometry.isEmpty():
+                return []
+
+            flat_type = QgsWkbTypes.flatType(geometry.wkbType())
+            if flat_type == QgsWkbTypes.GeometryCollection:
+                parts = []
+                for child in geometry.asGeometryCollection():
+                    parts.extend(collect_geometry_parts(child))
+                return parts
+
+            family = QgsWkbTypes.geometryType(geometry.wkbType())
+            if family in (
+                QgsWkbTypes.PointGeometry,
+                QgsWkbTypes.LineGeometry,
+                QgsWkbTypes.PolygonGeometry
+            ):
+                return [(geometry, family)]
+
+            return []
 
         for row in self.last_rows:
             wkt = row[geometry_index]
             if not wkt:
                 continue
-            feature = QgsFeature(layer.fields())
+
             geometry = QgsGeometry.fromWkt(str(wkt))
             if geometry.isNull() or geometry.isEmpty():
+                skipped_count += 1
                 continue
-            feature.setGeometry(geometry)
+
             values = dict(zip(self.last_columns, row))
-            feature.setAttributes([
-                "" if values.get(column) is None else str(values.get(column))
+            parts = collect_geometry_parts(geometry)
+
+            if not parts:
+                skipped_count += 1
+                continue
+
+            for part, family in parts:
+                parsed_features.append((part, values, family))
+
+        if not parsed_features:
+            self.statusLabel.setText(
+                "Запрос выполнен, но поддерживаемые геометрические объекты не найдены."
+            )
+            return
+
+        family_config = {
+            QgsWkbTypes.PointGeometry: ("MultiPoint", "Точки"),
+            QgsWkbTypes.LineGeometry: ("MultiLineString", "Линии"),
+            QgsWkbTypes.PolygonGeometry: ("MultiPolygon", "Полигоны")
+        }
+        present_families = {
+            family for _, _, family in parsed_features
+        }
+
+        total_added = 0
+        created_layers = 0
+        combined_extent = None
+
+        for family, (memory_type, family_label) in family_config.items():
+            family_features = [
+                (geometry, values)
+                for geometry, values, item_family in parsed_features
+                if item_family == family
+            ]
+            if not family_features:
+                continue
+
+            layer_name = title
+            if len(present_families) > 1:
+                layer_name = f"{title} — {family_label.lower()}"
+
+            layer = QgsVectorLayer(
+                f"{memory_type}?crs=EPSG:4326",
+                layer_name,
+                "memory"
+            )
+            if not layer.isValid():
+                skipped_count += len(family_features)
+                continue
+
+            provider = layer.dataProvider()
+            provider.addAttributes([
+                QgsField(column, QMetaType.Type.QString)
                 for column in visible_columns
             ])
-            provider.addFeature(feature)
+            layer.updateFields()
 
-        layer.updateExtents()
-        if layer.featureCount():
+            features = []
+            for geometry, values in family_features:
+                geometry.convertToMultiType()
+
+                feature = QgsFeature(layer.fields())
+                feature.setGeometry(geometry)
+                feature.setAttributes([
+                    "" if values.get(column) is None else str(values.get(column))
+                    for column in visible_columns
+                ])
+                features.append(feature)
+
+            provider.addFeatures(features)
+            layer.updateExtents()
+
+            if layer.featureCount() == 0:
+                continue
+
             QgsProject.instance().addMapLayer(layer)
-            self.iface.mapCanvas().setExtent(layer.extent())
-            self.iface.mapCanvas().refresh()
+            total_added += layer.featureCount()
+            created_layers += 1
+
+            if combined_extent is None:
+                combined_extent = layer.extent()
+            else:
+                combined_extent.combineExtentWith(layer.extent())
+
+        if created_layers:
+            canvas = self.iface.mapCanvas()
+            if combined_extent is not None:
+                canvas.setExtent(combined_extent)
+            canvas.refresh()
+
+            message = (
+                f"Добавлено объектов: {total_added}; "
+                f"создано слоёв: {created_layers}"
+            )
+            if skipped_count:
+                message += f"; пропущено объектов: {skipped_count}"
+            self.statusLabel.setText(message)
+        else:
+            self.statusLabel.setText(
+                "Запрос выполнен, но создать слои с геометрией не удалось."
+            )
