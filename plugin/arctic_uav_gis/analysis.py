@@ -1,15 +1,41 @@
 QUERIES = {
     "Пересечения маршрутов с зонами": """
-        SELECT f.flight_code, z.name AS zone_name, z.zone_type,
-               ST_AsText(ST_Transform(
-                   ST_Intersection(ST_Transform(r.route_geom,3413),
-                                   ST_Transform(z.zone_geom,3413)),
-                   4326
-               )) AS geometry_wkt
-        FROM arctic.flight_routes r
-        JOIN arctic.flights f ON f.flight_id=r.flight_id
-        JOIN arctic.restriction_zones z
-          ON ST_Intersects(ST_Transform(r.route_geom,3413),ST_Transform(z.zone_geom,3413))
+        WITH intersections AS (
+            SELECT
+                f.flight_code,
+                r.route_id,
+                z.zone_id,
+                z.name AS zone_name,
+                z.zone_type,
+                z.zone_category,
+                z.restriction_status,
+                z.source_name,
+                z.source_layer,
+                ST_Intersection(
+                    ST_Transform(ST_Force2D(r.route_geom), 3413),
+                    ST_Transform(ST_Force2D(z.zone_geom), 3413)
+                ) AS intersection_geom
+            FROM arctic.flight_routes r
+            JOIN arctic.flights f ON f.flight_id = r.flight_id
+            JOIN arctic.restriction_zones z
+              ON ST_Intersects(r.route_geom, z.zone_geom)
+            WHERE r.route_geom IS NOT NULL
+              AND z.zone_geom IS NOT NULL
+        )
+        SELECT
+            flight_code,
+            route_id,
+            zone_id,
+            zone_name,
+            zone_type,
+            zone_category,
+            restriction_status,
+            source_name,
+            source_layer,
+            ST_AsText(ST_Transform(intersection_geom, 4326)) AS geometry_wkt
+        FROM intersections
+        WHERE intersection_geom IS NOT NULL
+          AND NOT ST_IsEmpty(intersection_geom)
     """,
     "Длина маршрутов": """
         SELECT f.flight_code,
@@ -19,10 +45,20 @@ QUERIES = {
         JOIN arctic.flights f ON f.flight_id=r.flight_id
     """,
     "Площадь зон ограничений": """
-        SELECT name, zone_type,
-               round((ST_Area(ST_Transform(zone_geom,3413))/1000000)::numeric,4) AS area_km2,
-               ST_AsText(zone_geom) AS geometry_wkt
+        SELECT
+            zone_id,
+            name,
+            zone_type,
+            zone_category,
+            restriction_status,
+            source_name,
+            source_layer,
+            round((ST_Area(zone_geom::geography) / 1000000)::numeric, 4) AS area_km2,
+            ST_AsText(zone_geom) AS geometry_wkt
         FROM arctic.restriction_zones
+        WHERE zone_geom IS NOT NULL
+          AND NOT ST_IsEmpty(zone_geom)
+        ORDER BY source_name NULLS LAST, zone_category NULLS LAST, name
     """,
     "Завершённые полёты": """
         SELECT f.flight_code, f.started_at, u.name AS uav_name,
