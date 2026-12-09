@@ -19,7 +19,7 @@ WITH source_rows AS (
         geom,
         jsonb_build_object(
             'id', id,
-            'import_batch_id', import_batch_id,
+            'import_batch_id', to_jsonb(s) -> 'import_batch_id',
             'Name', "Name",
             'description', description,
             'timestamp', "timestamp",
@@ -32,7 +32,7 @@ WITH source_rows AS (
             'drawOrder', "drawOrder",
             'icon', icon
         ) AS source_attributes
-    FROM staging.dronesoner_ambassader
+    FROM staging.dronesoner_ambassader AS s
 
     UNION ALL
 
@@ -50,7 +50,7 @@ WITH source_rows AS (
         geom,
         jsonb_build_object(
             'id', id,
-            'import_batch_id', import_batch_id,
+            'import_batch_id', to_jsonb(s) -> 'import_batch_id',
             'Name', "Name",
             'description', description,
             'timestamp', "timestamp",
@@ -63,7 +63,7 @@ WITH source_rows AS (
             'drawOrder', "drawOrder",
             'icon', icon
         )
-    FROM staging.dronesoner_fareomrader
+    FROM staging.dronesoner_fareomrader AS s
 
     UNION ALL
 
@@ -81,7 +81,7 @@ WITH source_rows AS (
         geom,
         jsonb_build_object(
             'id', id,
-            'import_batch_id', import_batch_id,
+            'import_batch_id', to_jsonb(s) -> 'import_batch_id',
             'Name', "Name",
             'description', description,
             'timestamp', "timestamp",
@@ -94,7 +94,7 @@ WITH source_rows AS (
             'drawOrder', "drawOrder",
             'icon', icon
         )
-    FROM staging.dronesoner_fareomrader_notam
+    FROM staging.dronesoner_fareomrader_notam AS s
 ),
 normalized AS (
     SELECT
