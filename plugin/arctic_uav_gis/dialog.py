@@ -18,6 +18,7 @@ from .database import DatabaseClient
 from .analysis import QUERIES
 from .import_dialog import ImportDialog
 from .flight_import_dialog import FlightImportDialog
+from .restriction_zone_import_dialog import RestrictionZoneImportDialog
 
 
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), "dialog.ui"))
@@ -45,6 +46,11 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
         self.flightImportButton.setEnabled(False)
         self.flightImportButton.clicked.connect(self.open_flight_import_dialog)
         self.layout().insertWidget(3, self.flightImportButton)
+
+        self.restrictionZoneImportButton = QPushButton("Импорт зон ограничений из файла", self)
+        self.restrictionZoneImportButton.setEnabled(False)
+        self.restrictionZoneImportButton.clicked.connect(self.open_restriction_zone_import_dialog)
+        self.layout().insertWidget(4, self.restrictionZoneImportButton)
 
         # Делаем таблицу результатов заметной и удобной для просмотра.
         self.resultsLabel = QLabel("Результаты запроса", self)
@@ -134,10 +140,12 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
             self.statusLabel.setText("Подключено: " + version.split(",")[0])
             self.importButton.setEnabled(True)
             self.flightImportButton.setEnabled(True)
+            self.restrictionZoneImportButton.setEnabled(True)
         except Exception as exc:
             self.db = None
             self.importButton.setEnabled(False)
             self.flightImportButton.setEnabled(False)
+            self.restrictionZoneImportButton.setEnabled(False)
             QMessageBox.critical(self, "Ошибка подключения", str(exc))
 
     def open_import_dialog(self):
@@ -149,6 +157,16 @@ class ArcticUavGisDialog(QDialog, FORM_CLASS):
             return
         self.import_dialog = ImportDialog(self.db, self.iface, self)
         self.import_dialog.exec()
+
+    def open_restriction_zone_import_dialog(self):
+        if not self.db:
+            QMessageBox.warning(
+                self, "Нет подключения",
+                "Сначала проверьте подключение к PostGIS."
+            )
+            return
+        self.restriction_zone_import_dialog = RestrictionZoneImportDialog(self.db, self)
+        self.restriction_zone_import_dialog.exec()
 
     def open_flight_import_dialog(self):
         if not self.db:
